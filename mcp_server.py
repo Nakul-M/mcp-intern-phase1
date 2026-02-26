@@ -3,6 +3,8 @@ import sqlite3
 import requests
 from typing import List
 from datetime import datetime
+from bs4 import BeautifulSoup
+from urllib.parse import urljoin
 
 # ---------------------------------
 # Setup
@@ -58,7 +60,7 @@ init_db()
 # ---------------------------------
 @mcp.tool()
 def get_weather(city: str) -> str:
-    """Get current weather for a city"""
+    """Get current weather for a city . dont include the irrelevant details at last just return the weather details"""  # noqa: E501
     try:
         geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={city}&count=1"
         geo_response = requests.get(geo_url).json()
@@ -114,7 +116,7 @@ def get_employee_status(name: str):
 # ---------------------------------
 @mcp.tool()
 def get_policy(policy_name: str):
-    """Return company policy details"""
+    """Return company policy details like medical policy and leave policy"""
 
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
@@ -227,6 +229,73 @@ def get_department_contact(department: str):
         }
     return {"error": "Department not found"}
 
+
+
+
+# ---------------------------------
+# TOOL 7: Scrape Webpage
+# ---------------------------------
+@mcp.tool()
+def scrape_webpage(url: str):
+    """
+    Scrape a static webpage and return title, meta description,
+    headings (h1-h3), and links.
+    """
+
+    try:
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
+        }
+
+        response = requests.get(url, headers=headers, timeout=10)
+        response.raise_for_status()
+
+        soup = BeautifulSoup(response.text, "lxml")
+
+        # Title
+        title = soup.title.get_text(strip=True) if soup.title else "No title found"
+
+        # Meta Description
+        meta_desc_tag = soup.find("meta", attrs={"name": "description"})
+        meta_description = (
+            meta_desc_tag["content"].strip()
+            if meta_desc_tag and meta_desc_tag.get("content")
+            else "No meta description"
+        )
+
+        # Headings
+        headings = [
+            tag.get_text(strip=True)
+            for tag in soup.find_all(["h1", "h2", "h3"])
+        ]
+
+        # Links (avoid empty text duplicates)
+        links = []
+        seen = set()
+
+        for link in soup.find_all("a", href=True):
+            full_url = urljoin(url, link["href"])
+            text = link.get_text(strip=True)
+
+            if (text, full_url) not in seen:
+                seen.add((text, full_url))
+                links.append({
+                    "text": text,
+                    "url": full_url
+                })
+
+        return {
+            "url": url,
+            "title": title,
+            "meta_description": meta_description,
+            "total_headings": len(headings),
+            "total_links": len(links),
+            "headings": headings,
+            "links": links[:50]  # limit to avoid huge response
+        }
+
+    except Exception as e:
+        return {"error": str(e)}
 
 # ---------------------------------
 # Run Server
